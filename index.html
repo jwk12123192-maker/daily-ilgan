@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F4EFE4">
+<title>오늘의 한 줄 — 내 일간 카드</title>
+<meta name="description" content="생년월일로 내 일간을 찾고, 오늘의 한 줄 카드를 저장해 보세요. 재미로 보는 오늘의 한 줄이에요.">
+<style>
+  :root{
+    --bg:#F4EFE4; --ink:#1F1A14; --muted:#6B6253; --line:#D9D0BE;
+    --panel:#FFFBF2; --accent:#2F6B45;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:"Noto Sans KR","Noto Sans CJK KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased; line-height:1.5;
+  }
+  .app{max-width:480px; margin:0 auto; padding:28px 20px 48px}
+  .badge{
+    display:inline-block; margin:0 0 14px; padding:5px 12px; border-radius:999px;
+    border:1px solid var(--line); font-size:12px; letter-spacing:.02em; color:var(--muted);
+    background:rgba(255,255,255,.45);
+  }
+  h1{
+    font-family:"Noto Serif KR","Noto Serif CJK KR","Nanum Myeongjo",serif;
+    font-size:30px; line-height:1.32; letter-spacing:-.01em; font-weight:700;
+    margin:0 0 22px;
+  }
+  h1 em{font-style:normal; color:var(--accent)}
+  .panel{
+    background:var(--panel); border:1px solid var(--line); border-radius:20px;
+    padding:20px 18px 18px;
+  }
+  label{display:block; font-size:13px; font-weight:700; color:var(--muted); margin:0 0 8px}
+  label span{font-weight:500}
+  input[type=date]{
+    width:100%; height:52px; padding:0 14px; border-radius:12px; border:1px solid var(--line);
+    background:#fff; color:var(--ink); font-size:18px; font-family:inherit;
+  }
+  button{
+    font-family:inherit; border:0; cursor:pointer; -webkit-tap-highlight-color:transparent;
+  }
+  .primary{
+    width:100%; height:54px; margin-top:12px; border-radius:14px;
+    background:var(--ink); color:#FFF8EA; font-size:17px; font-weight:700; letter-spacing:-.01em;
+  }
+  .primary:active{transform:translateY(1px)}
+  .hint{font-size:12.5px; color:var(--muted); margin:10px 0 0; line-height:1.55}
+  #result{margin-top:18px}
+  #result[hidden]{display:none}
+  #card{
+    display:block; width:100%; height:auto; border-radius:18px;
+    box-shadow:0 10px 30px rgba(40,30,10,.12);
+  }
+  .row{display:flex; gap:10px; margin-top:12px}
+  .row .primary{margin-top:0; flex:1 1 auto; width:auto}
+  .ghost{
+    flex:0 0 auto; padding:0 16px; height:54px; border-radius:14px;
+    background:transparent; border:1px solid var(--line); color:var(--muted); font-size:15px; font-weight:600;
+  }
+  .summary{font-size:13px; color:var(--muted); margin:10px 2px 0}
+  footer{margin-top:22px; font-size:12.5px; color:var(--muted); line-height:1.65}
+  footer p{margin:0 0 4px}
+  .err{color:#B2472B; font-size:13px; margin:8px 0 0}
+</style>
+</head>
+<body>
+<main class="app">
+  <p class="badge">재미로 보는 오늘의 한 줄</p>
+  <h1>내 <em>일간</em>으로 보는<br>오늘의 한 줄</h1>
+
+  <section class="panel" id="formSection">
+    <label for="birth">생년월일 <span>(양력)</span></label>
+    <input type="date" id="birth" min="1900-01-01" max="2100-12-31">
+    <button class="primary" id="go" type="button">내 일간 카드 보기</button>
+    <p class="hint">생년월일은 서버로 보내지 않고 이 화면 안에서만 계산해요. 태어난 시각은 쓰지 않아요.</p>
+    <p class="err" id="err" hidden></p>
+  </section>
+
+  <section id="result" hidden>
+    <canvas id="card" width="1080" height="1350" aria-label="오늘의 한 줄 카드"></canvas>
+    <div class="row">
+      <button class="primary" id="save" type="button">카드 이미지 저장</button>
+      <button class="ghost" id="again" type="button">다시</button>
+    </div>
+    <p class="summary" id="summary"></p>
+  </section>
+
+  <footer>
+    <p>· 만세력·사주를 정확히 풀이하는 도구가 아니라, 일간으로 가볍게 읽는 재미용 카드예요.</p>
+    <p>· 오늘의 일진은 (율리우스 적일 + 49) ÷ 60 나머지로 계산해요(0 = 갑자).</p>
+  </footer>
+</main>
+
+<script>
+(function(){
+  'use strict';
+
+  var STEMS   = ['갑','을','병','정','무','기','경','신','임','계'];
+  var STEM_H  = ['甲','乙','丙','丁','戊','己','庚','辛','壬','癸'];
+  var BRANCH  = ['자','축','인','묘','진','사','오','미','신','유','술','해'];
+  var BRANCH_H= ['子','丑','寅','卯','辰','巳','午','未','申','酉','戌','亥'];
+  var TITLE   = ['큰 나무','풀','해','촛불','큰 산','흙','쇠','보석','큰 물','이슬비'];
+  var ELEM    = ['목','목','화','화','토','토','금','금','수','수'];
+  var ACCENT  = ['#2F6B45','#3D7A52','#C24A2C','#B8452C','#8A6A2B','#8A6A2B','#6E747C','#A8873A','#2F5F8A','#2F5F8A'];
+
+  // 부이 초안(2026-12-22) — 일간 10종 한 줄
+  var LINES = [
+    '오늘은 먼저 한 걸음 내딛어 보기 좋은 날이에요. 미뤄 둔 일 하나만 시작해 봐요.',
+    '부드럽게 말하면 일이 풀리기 쉬워요. 오늘은 한 사람에게 따뜻한 한마디를 건네 봐요.',
+    '표현하면 눈에 띄는 날이에요. 생각을 짧게 정리해서 말해 봐요.',
+    '차분히 집중하기 좋은 날이에요. 작은 일 하나를 끝까지 해 봐요.',
+    '서두르지 않는 게 어울려요. 약속과 일정을 한 번 더 확인해 봐요.',
+    '주변을 챙기기 좋은 날이에요. 정리 하나만 해도 마음이 가벼워져요.',
+    '결정을 내리기 좋은 날이에요. 고민 중인 것 하나에 기준을 세워 봐요.',
+    '디테일이 빛나는 날이에요. 오늘은 마무리를 한 번 더 다듬어 봐요.',
+    '흐름을 타기 좋은 날이에요. 새로운 정보를 하나 찾아봐도 좋아요.',
+    '조용히 충전하기 좋은 날이에요. 짧은 휴식을 일정에 넣어 봐요.'
+  ];
+
+  function jdn(y, m, d){
+    var a = Math.floor((14 - m) / 12);
+    var yy = y + 4800 - a;
+    var mm = m + 12 * a - 3;
+    return d + Math.floor((153 * mm + 2) / 5) + 365 * yy
+         + Math.floor(yy / 4) - Math.floor(yy / 100) + Math.floor(yy / 400) - 32045;
+  }
+  function ganjiIndex(y, m, d){
+    var n = (jdn(y, m, d) + 49) % 60;
+    return (n + 60) % 60;
+  }
+  function ganjiText(n){
+    var s = n % 10, b = n % 12;
+    return STEMS[s] + BRANCH[b] + '(' + STEM_H[s] + BRANCH_H[b] + ')';
+  }
+
+  // 한국 시간(KST) 기준 오늘 날짜
+  function todayKST(){
+    var t = new Date(Date.now() + 9 * 3600 * 1000);
+    return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate(), wd: t.getUTCDay() };
+  }
+  var WD = ['일','월','화','수','목','금','토'];
+
+  var $ = function(id){ return document.getElementById(id); };
+  var state = null;
+
+  function parseBirth(v){
+    var p = (v || '').split('-');
+    if(p.length !== 3) return null;
+    var y = parseInt(p[0], 10), m = parseInt(p[1], 10), d = parseInt(p[2], 10);
+    if(!(y >= 1900 && y <= 2100) || !(m >= 1 && m <= 12) || !(d >= 1 && d <= 31)) return null;
+    var dt = new Date(Date.UTC(y, m - 1, d));
+    if(dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+    return { y: y, m: m, d: d };
+  }
+
+  function wrap(ctx, text, maxW){
+    var words = text.split(' '), lines = [], cur = '';
+    for(var i = 0; i < words.length; i++){
+      var t = cur ? cur + ' ' + words[i] : words[i];
+      if(ctx.measureText(t).width <= maxW){ cur = t; }
+      else { if(cur) lines.push(cur); cur = words[i]; }
+    }
+    if(cur) lines.push(cur);
+    return lines;
+  }
+
+  var SERIF = '"Noto Serif KR","Noto Serif CJK KR","Nanum Myeongjo",serif';
+  var SANS  = '"Noto Sans KR","Noto Sans CJK KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+
+  function drawCard(b){
+    var W = 1080, H = 1350;
+    var c = $('card');
+    var ctx = c.getContext('2d');
+
+    var nb = ganjiIndex(b.y, b.m, b.d);
+    var stem = nb % 10;
+    var accent = ACCENT[stem];
+    var today = todayKST();
+    var nt = ganjiIndex(today.y, today.m, today.d);
+    var dateText = today.y + '. ' + today.m + '. ' + today.d + ' ' + WD[today.wd];
+    var line = LINES[stem];
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#F6F1E5'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = accent; ctx.fillRect(0, 0, W, 18);
+
+    // 상단
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#6B6253';
+    ctx.font = '600 34px ' + SANS;
+    ctx.textAlign = 'left';  ctx.fillText('오늘의 한 줄', 80, 128);
+    ctx.textAlign = 'right'; ctx.fillText(dateText, W - 80, 128);
+
+    // 가운데 큰 글자
+    ctx.textAlign = 'center';
+    ctx.fillStyle = accent;
+    ctx.font = '700 300px ' + SERIF;
+    ctx.fillText(STEM_H[stem], W / 2, 560);
+
+    ctx.fillStyle = '#1F1A14';
+    ctx.font = '600 54px ' + SANS;
+    ctx.fillText(STEMS[stem] + ' · ' + TITLE[stem], W / 2, 650);
+
+    // 구분선
+    ctx.fillStyle = '#D9D0BE';
+    ctx.fillRect(80, 716, W - 160, 3);
+
+    // 오늘의 일진
+    ctx.fillStyle = '#6B6253';
+    ctx.font = '600 40px ' + SANS;
+    ctx.fillText('오늘의 일진 · ' + ganjiText(nt) + '일', W / 2, 790);
+
+    // 한 줄 (가운데 정렬, 줄바꿈)
+    ctx.fillStyle = '#1F1A14';
+    ctx.font = '600 58px ' + SANS;
+    var lines = wrap(ctx, line, W - 170);
+    var lh = 86;
+    var startY = 905;
+    if(lines.length <= 2) startY = 930;
+    for(var i = 0; i < lines.length; i++){
+      ctx.fillText(lines[i], W / 2, startY + i * lh);
+    }
+
+    // 하단
+    ctx.fillStyle = '#8C826F';
+    ctx.font = '500 30px ' + SANS;
+    ctx.fillText('재미로 보는 오늘의 한 줄 · 생일은 기기에만', W / 2, H - 78);
+
+    state = {
+      stem: stem,
+      dateStr: today.y + String(today.m).padStart(2,'0') + String(today.d).padStart(2,'0'),
+      summary: '내 일간 ' + STEMS[stem] + '(' + STEM_H[stem] + ') · ' + TITLE[stem] + ' — 오늘의 일진 ' + ganjiText(nt) + '일'
+    };
+  }
+
+  function show(){
+    var v = $('birth').value;
+    var b = parseBirth(v);
+    if(!b){ $('err').hidden = false; $('err').textContent = '생년월일을 다시 골라 주세요.'; return; }
+    $('err').hidden = true;
+    drawCard(b);
+    $('result').hidden = false;
+    $('summary').textContent = state.summary;
+    try{ $('result').scrollIntoView({behavior:'smooth', block:'start'}); }catch(e){}
+  }
+
+  $('go').addEventListener('click', show);
+  $('birth').addEventListener('keydown', function(e){ if(e.key === 'Enter') show(); });
+  $('again').addEventListener('click', function(){
+    $('result').hidden = true;
+    $('birth').focus();
+    window.scrollTo({top:0, behavior:'smooth'});
+  });
+  $('save').addEventListener('click', function(){
+    var c = $('card');
+    c.toBlob(function(blob){
+      if(!blob) return;
+      var a = document.createElement('a');
+      var url = URL.createObjectURL(blob);
+      a.href = url;
+      a.download = '오늘의한줄_' + STEMS[state.stem] + '_' + state.dateStr + '.png';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
+    }, 'image/png');
+  });
+
+  // 주소에 ?b=1990-11-22 가 있으면 바로 그려 준다 (테스트용)
+  (function(){
+    var q = new URLSearchParams(location.search);
+    if(q.get('b')){ $('birth').value = q.get('b'); show(); }
+  })();
+})();
+</script>
+</body>
+</html>
